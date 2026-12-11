@@ -22,6 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.spy;
 
@@ -60,6 +62,7 @@ import io.meeds.poll.model.PollOption;
 import io.meeds.poll.model.PollOptionView;
 import io.meeds.poll.model.PollView;
 import io.meeds.poll.model.PollVote;
+import io.meeds.poll.model.PollVoteConflictException;
 import io.meeds.poll.storage.PollStorage;
 import io.meeds.poll.utils.PollUtils;
 import io.meeds.spring.AvailableIntegration;
@@ -277,6 +280,33 @@ public class PollServiceUpdateVoteTest extends BasePollTest { // NOSONAR
     }
 
     // The delete is rolled back with the insert: the first vote is still there, and nothing was broadcast
+    assertEquals(List.of(firstVoteId), pollVoteDAO.findAll().stream().map(v -> v.getId()).toList());
+    assertEquals(List.of(), EVENTS);
+  }
+
+  @Test
+  public void aVoteSentTwiceAtOnceIsAConflict() throws Exception {
+    Poll poll = createPoll(false, 2);
+    List<Long> options = optionIds(poll);
+    // The first request committed its vote on the option
+    pollService.updateVote(poll.getId(), List.of(options.get(0)), voter);
+    long firstVoteId = pollVoteDAO.findAll().get(0).getId();
+    EVENTS.clear();
+    // The second one read the selection before that commit: it saw no vote and inserts the same one
+    Object service = AopTestUtils.getTargetObject(pollService);
+    PollStorage pollStorage = (PollStorage) ReflectionTestUtils.getField(service, "pollStorage");
+    PollStorage lateStorage = spy(AopTestUtils.<PollStorage> getUltimateTargetObject(pollStorage));
+    doReturn(List.of()).when(lateStorage).getVotedOptionIds(anyLong(), anyLong());
+    ReflectionTestUtils.setField(service, "pollStorage", lateStorage);
+    try {
+      // The unique key of the database refuses the duplicate
+      PollVoteConflictException e = assertThrows(PollVoteConflictException.class,
+                                                 () -> pollService.updateVote(poll.getId(), List.of(options.get(0)), voter));
+      assertEquals("poll.vote.conflict", e.getMessage());
+    } finally {
+      ReflectionTestUtils.setField(service, "pollStorage", pollStorage);
+    }
+
     assertEquals(List.of(firstVoteId), pollVoteDAO.findAll().stream().map(v -> v.getId()).toList());
     assertEquals(List.of(), EVENTS);
   }

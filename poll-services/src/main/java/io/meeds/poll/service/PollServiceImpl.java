@@ -29,6 +29,8 @@ import java.util.stream.Collectors;
 import java.util.Map;
 
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.exception.ExceptionUtils;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -51,6 +53,7 @@ import io.meeds.poll.model.PollOption;
 import io.meeds.poll.model.PollOptionView;
 import io.meeds.poll.model.PollView;
 import io.meeds.poll.model.PollVote;
+import io.meeds.poll.model.PollVoteConflictException;
 import io.meeds.poll.storage.PollStorage;
 import io.meeds.poll.utils.PollUtils;
 
@@ -205,7 +208,17 @@ public class PollServiceImpl implements PollService {
       throw new IllegalArgumentException("poll.vote.single");
     }
     long voterId = PollUtils.getUserIdentityId(identityManager, currentIdentity.getUserId());
-    List<Long> previousSelection = replaceSelectionAtomically(pollId, voterId, selection);
+    List<Long> previousSelection;
+    try {
+      previousSelection = replaceSelectionAtomically(pollId, voterId, selection);
+    } catch (RuntimeException e) {
+      // Another request of the voter inserted the same vote first: the unique key refused this one at commit
+      ConstraintViolationException violation = ExceptionUtils.throwableOfType(e, ConstraintViolationException.class);
+      if (violation != null && violation.getKind() == ConstraintViolationException.ConstraintKind.UNIQUE) {
+        throw new PollVoteConflictException(e);
+      }
+      throw e;
+    }
     // Committed: the events may now leave (points on the first vote only, spec 3.4 Vote transitions)
     if (previousSelection.isEmpty() && !selection.isEmpty()) {
       PollUtils.broadcastEvent(PollUtils.VOTE_POLL, currentIdentity.getUserId(), poll);

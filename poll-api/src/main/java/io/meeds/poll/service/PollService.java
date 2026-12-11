@@ -120,6 +120,8 @@ public interface PollService {
    *           {@code poll.options.unknown} for an option of another poll,
    *           {@code poll.vote.single} for several options on a single choice
    *           poll
+   * @throws io.meeds.poll.model.PollVoteConflictException when another request
+   *           of the user inserted the same vote first
    */
   PollView updateVote(long pollId, List<Long> optionIds, Identity currentIdentity) throws ObjectNotFoundException,
                                                                                     IllegalAccessException;
