@@ -105,6 +105,15 @@
     </addColumn>
   </changeSet>
 
+  <changeSet author="poll" id="1.0.0-exip-7.3.0.66-02">
+    <addColumn tableName="POLL">
+      <!-- Existing polls become single choice through the default (R-U1) -->
+      <column name="MULTIPLE_ANSWERS" type="BOOLEAN" defaultValueBoolean="false">
+        <constraints nullable="false"/>
+      </column>
+    </addColumn>
+  </changeSet>
+
   <changeSet author="poll" id="1.0.0-exip-7.3.0.66-03">
     <addColumn tableName="POLL">
       <column name="DURATION_TYPE" type="NVARCHAR(10)"/>

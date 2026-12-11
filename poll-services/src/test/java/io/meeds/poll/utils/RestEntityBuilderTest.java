@@ -77,6 +77,7 @@ public class RestEntityBuilderTest extends BasePollTest { // NOSONAR
     poll.setCreatorId(Long.parseLong(user1Identity.getId()));
     poll.setSpaceId(1L);
     poll.setVotesVisible(true);
+    poll.setMultipleAnswers(true);
     PollOptionRestEntity pollOptionRestEntity = new PollOptionRestEntity();
     pollOptionRestEntity.setDescription(POLL_OPTION_DESCRIPTION);
     List<PollOptionRestEntity> pollOptionRestEntities = new ArrayList<>();
@@ -89,6 +90,7 @@ public class RestEntityBuilderTest extends BasePollTest { // NOSONAR
     assertEquals(1, pollRestEntity.getId());
     // The activity payload carries the setting
     assertEquals(Boolean.TRUE, pollRestEntity.getVotesVisible());
+    assertEquals(Boolean.TRUE, pollRestEntity.getMultipleAnswers());
   }
   
   @Test
@@ -98,6 +100,7 @@ public class RestEntityBuilderTest extends BasePollTest { // NOSONAR
                                      "q1",
                                      endDate,
                                      "creator",
+                                     true,
                                      true,
                                      true,
                                      List.of(new PollOptionView(2L, POLL_OPTION_DESCRIPTION, true, 3)));
@@ -112,6 +115,7 @@ public class RestEntityBuilderTest extends BasePollTest { // NOSONAR
     assertEquals("creator", pollRestEntity.getCreator());
     assertEquals(Boolean.TRUE, pollRestEntity.getClosed());
     assertEquals(Boolean.TRUE, pollRestEntity.getVotesVisible());
+    assertEquals(Boolean.TRUE, pollRestEntity.getMultipleAnswers());
     assertEquals(1, pollRestEntity.getOptions().size());
     PollOptionRestEntity option = pollRestEntity.getOptions().get(0);
     assertEquals(2L, option.getId());
@@ -129,6 +133,7 @@ public class RestEntityBuilderTest extends BasePollTest { // NOSONAR
                                      null,
                                      false,
                                      false,
+                                     false,
                                      List.of(new PollOptionView(2L, POLL_OPTION_DESCRIPTION, null, null)));
 
     // When
@@ -142,6 +147,7 @@ public class RestEntityBuilderTest extends BasePollTest { // NOSONAR
     assertEquals(false, json.get("closed").asBoolean());
     // An anonymous poll says so: the setting is always returned
     assertEquals(false, json.get("votesVisible").asBoolean());
+    assertEquals(false, json.get("multipleAnswers").asBoolean());
   }
 
   @Test
@@ -165,6 +171,7 @@ public class RestEntityBuilderTest extends BasePollTest { // NOSONAR
     pollRestEntity.setQuestion("q1");
     pollRestEntity.setDuration("1day");
     pollRestEntity.setVotesVisible(true);
+    pollRestEntity.setMultipleAnswers(true);
 
     // When
     Poll poll = RestEntityBuilder.toPoll(pollRestEntity);
@@ -175,6 +182,9 @@ public class RestEntityBuilderTest extends BasePollTest { // NOSONAR
     assertTrue(poll.isVotesVisible());
     // Not sent: anonymous
     assertFalse(RestEntityBuilder.toPoll(new PollRestEntity()).isVotesVisible());
+    assertTrue(poll.isMultipleAnswers());
+    // Not sent: single choice
+    assertFalse(RestEntityBuilder.toPoll(new PollRestEntity()).isMultipleAnswers());
     assertNull(poll.getCreatedDate());
     assertNull(poll.getEndDate());
   }

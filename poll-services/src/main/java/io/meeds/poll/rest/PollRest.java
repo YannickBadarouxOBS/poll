@@ -31,6 +31,7 @@ import org.springframework.security.access.annotation.Secured;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -47,7 +48,9 @@ import io.meeds.poll.model.Poll;
 import io.meeds.poll.model.PollOption;
 import io.meeds.poll.model.PollView;
 import io.meeds.poll.model.PollVote;
+import io.meeds.poll.model.PollVoteConflictException;
 import io.meeds.poll.rest.model.PollRestEntity;
+import io.meeds.poll.rest.model.PollVoteRestEntity;
 import io.meeds.poll.service.PollService;
 import io.meeds.poll.utils.RestEntityBuilder;
 
@@ -145,6 +148,45 @@ public class PollRest  {
     } catch (NumberFormatException e) {
       LOG.debug("User '{}' attempts to get a poll with the non numeric id '{}'", currentIdentity.getUserId(), pollId);
       return ResponseEntity.badRequest().cacheControl(NO_STORE).build();
+    }
+  }
+
+  @PutMapping(path = "{id}/vote", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+  @Secured("users")
+  @Operation(summary = "Vote in a poll", method = "PUT",
+             description = "This replaces the whole selection of the authenticated user on the poll: no option removes the vote.")
+  @ApiResponses(value = { @ApiResponse(responseCode = "200", description = "The poll as the voter now sees it"),
+                          @ApiResponse(responseCode = "400",
+                                       description = "poll.closed, poll.options.unknown or poll.vote.single"),
+                          @ApiResponse(responseCode = "403", description = "Not a member of the space of the poll"),
+                          @ApiResponse(responseCode = "404", description = "Poll not found or not viewable by the user"),
+                          @ApiResponse(responseCode = "409", description = "poll.vote.conflict: the same vote was sent twice at once"), })
+  public ResponseEntity<?> updateVote(
+                                      @Parameter(description = "Poll id", required = true)
+                                      @PathVariable("id")
+                                      long pollId,
+                                      @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "The options the user now selects",
+                                                                                            required = true)
+                                      @RequestBody
+                                      PollVoteRestEntity vote) {
+    Identity currentIdentity = ConversationState.getCurrent().getIdentity();
+    try {
+      PollView pollView = pollService.updateVote(pollId, vote == null ? null : vote.getOptionIds(), currentIdentity);
+      return ResponseEntity.ok().cacheControl(NO_STORE).body(RestEntityBuilder.fromPollView(pollView));
+    } catch (ObjectNotFoundException e) {
+      LOG.debug("User '{}' attempts to vote in a poll with id {} that is absent or that they cannot view",
+                currentIdentity.getUserId(),
+                pollId);
+      return ResponseEntity.notFound().cacheControl(NO_STORE).build();
+    } catch (IllegalAccessException e) {
+      LOG.debug("User '{}' attempts to vote in poll {} out of its space", currentIdentity.getUserId(), pollId);
+      return ResponseEntity.status(HTTPStatus.FORBIDDEN).cacheControl(NO_STORE).build();
+    } catch (PollVoteConflictException e) {
+      LOG.debug("The vote of user '{}' in poll {} crossed another of their requests", currentIdentity.getUserId(), pollId);
+      return ResponseEntity.status(HttpStatus.CONFLICT).cacheControl(NO_STORE).body(e.getMessage());
+    } catch (IllegalArgumentException e) {
+      LOG.debug("User '{}' sends an invalid vote in poll {}: {}", currentIdentity.getUserId(), pollId, e.getMessage());
+      return ResponseEntity.badRequest().cacheControl(NO_STORE).body(e.getMessage());
     }
   }
 

@@ -102,6 +102,31 @@ public interface PollService {
   PollView getPollView(long pollId, Identity currentIdentity) throws ObjectNotFoundException;
 
   /**
+   * Replaces the selection of the user on a poll by the given options, in one
+   * transaction: an empty list removes the vote. Points are earned on the
+   * first vote only ({@code meeds.poll.votePoll}); removing the whole vote
+   * broadcasts {@code meeds.poll.removeVote}; a change of options broadcasts
+   * nothing. Events leave once the selection is committed.
+   *
+   * @param pollId technical identifier of a {@link Poll}
+   * @param optionIds the options the user now selects, none to remove the vote
+   * @param currentIdentity User identity voting
+   * @return the {@link PollView} of the poll for this user, after the vote
+   * @throws ObjectNotFoundException when the poll doesn't exist or when the
+   *           user is not allowed to view it
+   * @throws IllegalAccessException when the user is not a member of the space
+   *           of the poll
+   * @throws IllegalArgumentException {@code poll.closed} when the poll ended,
+   *           {@code poll.options.unknown} for an option of another poll,
+   *           {@code poll.vote.single} for several options on a single choice
+   *           poll
+   * @throws io.meeds.poll.model.PollVoteConflictException when another request
+   *           of the user inserted the same vote first
+   */
+  PollView updateVote(long pollId, List<Long> optionIds, Identity currentIdentity) throws ObjectNotFoundException,
+                                                                                    IllegalAccessException;
+
+  /**
    * Retrieves the identifier of the space a poll was posted in. No access
    * check is applied and nothing but the space identifier is returned: this
    * exists for the space scope decision, not to read a poll.

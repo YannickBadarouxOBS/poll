@@ -48,4 +48,7 @@ public class Poll {
 
   /** Whether voters see who voted, chosen at creation; false (anonymous) for a poll created before. */
   private boolean votesVisible;
+
+  /** Whether a voter may choose several options, chosen at creation; false (single choice) for a poll created before. */
+  private boolean multipleAnswers;
 }

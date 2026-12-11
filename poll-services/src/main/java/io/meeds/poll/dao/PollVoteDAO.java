@@ -18,8 +18,13 @@
  */
 package io.meeds.poll.dao;
 
+import java.util.Collection;
+import java.util.List;
+
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import io.meeds.poll.entity.PollVoteEntity;
 
@@ -46,5 +51,20 @@ public interface PollVoteDAO extends JpaRepository<PollVoteEntity, Long> {
           WHERE pv.voterId = ?2
       """)
   long countByPollIdAndVoterId(Long pollId, long userId);
+
+  @Query("""
+          SELECT pv.pollOption.id FROM PollVote pv
+          WHERE pv.pollOption.poll.id = :pollId
+          AND pv.voterId = :voterId
+      """)
+  List<Long> findOptionIdsByPollIdAndVoterId(@Param("pollId") long pollId, @Param("voterId") long voterId);
+
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query("""
+          DELETE FROM PollVote pv
+          WHERE pv.pollOption.id IN :optionIds
+          AND pv.voterId = :voterId
+      """)
+  int deleteByPollOptionIdInAndVoterId(@Param("optionIds") Collection<Long> optionIds, @Param("voterId") long voterId);
 
 }

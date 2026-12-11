@@ -102,9 +102,23 @@ export default {
         .finally(() => this.loading = false);
     },
     submitVote(optionId) {
-      this.$pollService.vote(optionId)
-        .then(() => this.retrievePoll())
-        .catch(() => this.$root.$emit('alert-message', this.$t('activity.poll.errorSubmittingVote'), 'error'));
+      // The whole new selection: the clicked option on a single choice poll, toggled on a multiple answers one
+      const selected = this.poll.options.filter(option => option.voted).map(option => option.id);
+      let selection = [optionId];
+      if (this.poll.multipleAnswers) {
+        selection = selected.includes(optionId) ? selected.filter(id => id !== optionId) : [...selected, optionId];
+      }
+      // Shown at once, then replaced by the poll as the server now has it
+      this.poll.options.forEach(option => option.voted = selection.includes(option.id));
+      this.$pollService.updateVote(this.pollId, selection)
+        .then(poll => this.poll = poll)
+        .catch(error => {
+          const errorLabel = `poll.error.${error?.code}`;
+          const message = error?.code && this.$te(errorLabel) ? this.$t(errorLabel) : this.$t('activity.poll.errorSubmittingVote');
+          this.$root.$emit('alert-message', message, 'error');
+          // Back to the selection the server has
+          this.retrievePoll();
+        });
     }
   }
 };

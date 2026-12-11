@@ -42,8 +42,10 @@ import org.exoplatform.services.security.Identity;
 
 import io.meeds.poll.model.Poll;
 import io.meeds.poll.model.PollView;
+import io.meeds.poll.model.PollVoteConflictException;
 import io.meeds.poll.rest.model.PollOptionRestEntity;
 import io.meeds.poll.rest.model.PollRestEntity;
+import io.meeds.poll.rest.model.PollVoteRestEntity;
 import io.meeds.poll.service.PollService;
 
 /**
@@ -160,6 +162,44 @@ class PollRestTest {
     assertEquals(POLL_ID, ((PollRestEntity) response.getBody()).getId());
   }
 
+  @Test
+  void updateVoteAnswersThePollAsTheVoterNowSeesItWithNoStore() throws Exception {
+    when(pollService.updateVote(POLL_ID, List.of(7L, 8L), viewer)).thenReturn(pollView());
+
+    ResponseEntity<?> response = pollRest.updateVote(POLL_ID, new PollVoteRestEntity(List.of(7L, 8L)));
+
+    assertEquals(200, response.getStatusCode().value());
+    assertNoStore(response);
+    assertEquals(POLL_ID, ((PollRestEntity) response.getBody()).getId());
+  }
+
+  @Test
+  void updateVoteAnswersEachRefusalWithNoStore() throws Exception {
+    PollVoteRestEntity vote = new PollVoteRestEntity(List.of(7L));
+    when(pollService.updateVote(POLL_ID, List.of(7L), viewer)).thenThrow(new ObjectNotFoundException("absent"))
+                                                              .thenThrow(new IllegalAccessException("not a member"))
+                                                              .thenThrow(new IllegalArgumentException("poll.vote.single"))
+                                                              .thenThrow(new PollVoteConflictException(null));
+
+    assertRefusal(pollRest.updateVote(POLL_ID, vote), 404, null);
+    assertRefusal(pollRest.updateVote(POLL_ID, vote), 403, null);
+    assertRefusal(pollRest.updateVote(POLL_ID, vote), 400, "poll.vote.single");
+    assertRefusal(pollRest.updateVote(POLL_ID, vote), 409, "poll.vote.conflict");
+  }
+
+  @Test
+  void updateVoteWithNoBodyLeavesTheRefusalToTheService() throws Exception {
+    when(pollService.updateVote(POLL_ID, null, viewer)).thenThrow(new IllegalArgumentException("poll.options.unknown"));
+
+    assertRefusal(pollRest.updateVote(POLL_ID, null), 400, "poll.options.unknown");
+  }
+
+  private static void assertRefusal(ResponseEntity<?> response, int status, String code) {
+    assertEquals(status, response.getStatusCode().value());
+    assertEquals(code, response.getBody());
+    assertNoStore(response);
+  }
+
   /** The answer depends on who asks, so no shared cache may store it. */
   private static void assertNoStore(ResponseEntity<?> response) {
     String cacheControl = response.getHeaders().getCacheControl();
@@ -168,7 +208,7 @@ class PollRestTest {
   }
 
   private static PollView pollView() {
-    return new PollView(POLL_ID, "Lunch?", new Date(11508484583260L), "creator", false, false, List.of());
+    return new PollView(POLL_ID, "Lunch?", new Date(11508484583260L), "creator", false, false, false, List.of());
   }
 
   private static PollRestEntity pollRequest() {

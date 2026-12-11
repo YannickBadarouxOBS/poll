@@ -18,6 +18,7 @@
  */
 package io.meeds.poll.storage;
 
+import java.util.Collection;
 import java.util.Date;
 import java.util.List;
 
@@ -121,6 +122,14 @@ public class PollStorage {
 
   public boolean didVote(long currentUserIdentityId, Long pollId) {
     return pollVoteDAO.countByPollIdAndVoterId(pollId, currentUserIdentityId) > 0;
+  }
+
+  public List<Long> getVotedOptionIds(long pollId, long voterId) {
+    return pollVoteDAO.findOptionIdsByPollIdAndVoterId(pollId, voterId);
+  }
+
+  public void deletePollVotes(Collection<Long> pollOptionIds, long voterId) {
+    pollVoteDAO.deleteByPollOptionIdInAndVoterId(pollOptionIds, voterId);
   }
 
 }
