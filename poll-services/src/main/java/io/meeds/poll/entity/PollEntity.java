@@ -60,4 +60,7 @@ public class PollEntity implements Serializable {
 
   @Column(name = "DURATION_TYPE")
   private String            durationType;
+
+  @Column(name = "VOTES_VISIBLE", nullable = false)
+  private boolean           votesVisible;
 }

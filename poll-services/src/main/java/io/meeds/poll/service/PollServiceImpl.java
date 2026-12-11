@@ -166,6 +166,7 @@ public class PollServiceImpl implements PollService {
                         poll.getEndDate(),
                         creator == null ? null : creator.getRemoteId(),
                         !poll.getEndDate().after(new Date()),
+                        poll.isVotesVisible(),
                         options);
   }
 

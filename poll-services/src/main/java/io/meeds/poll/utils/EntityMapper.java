@@ -41,7 +41,8 @@ public class EntityMapper {
                     pollEntity.getCreatorId(),
                     pollEntity.getActivityId(),
                     pollEntity.getSpaceId(),
-                    pollEntity.getDurationType());
+                    pollEntity.getDurationType(),
+                    pollEntity.isVotesVisible());
   }
 
   public static PollEntity toPollEntity(Poll poll) {
@@ -59,6 +60,7 @@ public class EntityMapper {
     pollEntity.setSpaceId(poll.getSpaceId());
     pollEntity.setCreatorId(poll.getCreatorId());
     pollEntity.setDurationType(poll.getDurationType());
+    pollEntity.setVotesVisible(poll.isVotesVisible());
     return pollEntity;
   }
 

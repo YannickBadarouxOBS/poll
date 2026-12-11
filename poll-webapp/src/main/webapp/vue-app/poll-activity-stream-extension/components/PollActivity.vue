@@ -117,9 +117,22 @@ Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
         </div>
       </div>
       <div
-        class="total-votes text-subtitle"
-        v-if="showTotalVotes && (visibleResults || finalResults || isPollCreator)"
-        v-text="totalVotesFormatted">
+        v-if="totalVotesShown || poll.votesVisible"
+        :class="isMobile ? 'flex-column' : 'flex-row'"
+        class="poll-settings d-flex text-subtitle">
+        <span
+          v-if="totalVotesShown"
+          class="total-votes"
+          v-text="totalVotesFormatted"></span>
+        <!-- The settings follow the number of voters, on a second line on mobile -->
+        <span
+          v-if="totalVotesShown && poll.votesVisible && !isMobile"
+          class="mx-1"
+          aria-hidden="true">·</span>
+        <span
+          v-if="poll.votesVisible"
+          class="poll-votes-visible"
+          v-text="$t('activity.poll.votesVisible')"></span>
       </div>
     </div>
   </div>
@@ -174,6 +187,9 @@ export default {
         }
       });
       return totalVotes;
+    },
+    totalVotesShown() {
+      return this.showTotalVotes && (this.visibleResults || this.finalResults || this.isPollCreator);
     },
     totalVotesFormatted(){
       return this.totalVotes === 1 ? this.$t('activity.poll.single.vote.label',{0: this.totalVotes}) : this.$t('activity.poll.many.votes.label',{0: this.totalVotes});

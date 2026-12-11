@@ -891,6 +891,47 @@ public class PollServiceTest extends BasePollTest { // NOSONAR
   }
 
   @Test
+  public void createPollStoresWhetherItsVotesAreVisible() throws IllegalAccessException {
+    org.exoplatform.services.security.Identity testUser1Identity = new org.exoplatform.services.security.Identity(TESTUSER_1);
+    Poll visible = new Poll();
+    visible.setQuestion("q1");
+    visible.setDurationType(ONE_WEEK);
+    visible.setVotesVisible(true);
+
+    Poll visiblePoll = pollService.createPoll(visible,
+                                              List.of(secondOption(), secondOption()),
+                                              space.getId(),
+                                              MESSAGE,
+                                              testUser1Identity,
+                                              new ArrayList<>());
+    // Not chosen: anonymous
+    Poll anonymousPoll = createPoll(testUser1Identity, List.of(secondOption(), secondOption()));
+
+    // Read back from the database
+    assertTrue(pollService.getPollById(visiblePoll.getId(), testUser1Identity).isVotesVisible());
+    assertFalse(pollService.getPollById(anonymousPoll.getId(), testUser1Identity).isVotesVisible());
+  }
+
+  @Test
+  public void getPollViewTellsWhetherTheVotesAreVisible() throws Exception {
+    org.exoplatform.services.security.Identity testUser1Identity = new org.exoplatform.services.security.Identity(TESTUSER_1);
+    Poll visible = new Poll();
+    visible.setQuestion("q1");
+    visible.setDurationType(ONE_WEEK);
+    visible.setVotesVisible(true);
+    Poll visiblePoll = pollService.createPoll(visible,
+                                              List.of(secondOption(), secondOption()),
+                                              space.getId(),
+                                              MESSAGE,
+                                              testUser1Identity,
+                                              new ArrayList<>());
+    Poll anonymousPoll = createPoll(testUser1Identity, List.of(secondOption(), secondOption()));
+
+    assertTrue(pollService.getPollView(visiblePoll.getId(), testUser1Identity).isVotesVisible());
+    assertFalse(pollService.getPollView(anonymousPoll.getId(), testUser1Identity).isVotesVisible());
+  }
+
+  @Test
   public void createPollRefusesABlankOption() {
     org.exoplatform.services.security.Identity testUser1Identity = new org.exoplatform.services.security.Identity(TESTUSER_1);
 

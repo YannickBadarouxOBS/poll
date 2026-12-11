@@ -21,6 +21,7 @@ package io.meeds.poll.utils;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.Date;
@@ -75,6 +76,7 @@ public class RestEntityBuilderTest extends BasePollTest { // NOSONAR
     poll.setEndDate(endDate);
     poll.setCreatorId(Long.parseLong(user1Identity.getId()));
     poll.setSpaceId(1L);
+    poll.setVotesVisible(true);
     PollOptionRestEntity pollOptionRestEntity = new PollOptionRestEntity();
     pollOptionRestEntity.setDescription(POLL_OPTION_DESCRIPTION);
     List<PollOptionRestEntity> pollOptionRestEntities = new ArrayList<>();
@@ -85,6 +87,8 @@ public class RestEntityBuilderTest extends BasePollTest { // NOSONAR
 
     // Then
     assertEquals(1, pollRestEntity.getId());
+    // The activity payload carries the setting
+    assertEquals(Boolean.TRUE, pollRestEntity.getVotesVisible());
   }
   
   @Test
@@ -94,6 +98,7 @@ public class RestEntityBuilderTest extends BasePollTest { // NOSONAR
                                      "q1",
                                      endDate,
                                      "creator",
+                                     true,
                                      true,
                                      List.of(new PollOptionView(2L, POLL_OPTION_DESCRIPTION, true, 3)));
 
@@ -106,6 +111,7 @@ public class RestEntityBuilderTest extends BasePollTest { // NOSONAR
     assertEquals(endDate.getTime(), pollRestEntity.getEndDateTime());
     assertEquals("creator", pollRestEntity.getCreator());
     assertEquals(Boolean.TRUE, pollRestEntity.getClosed());
+    assertEquals(Boolean.TRUE, pollRestEntity.getVotesVisible());
     assertEquals(1, pollRestEntity.getOptions().size());
     PollOptionRestEntity option = pollRestEntity.getOptions().get(0);
     assertEquals(2L, option.getId());
@@ -122,6 +128,7 @@ public class RestEntityBuilderTest extends BasePollTest { // NOSONAR
                                      endDate,
                                      null,
                                      false,
+                                     false,
                                      List.of(new PollOptionView(2L, POLL_OPTION_DESCRIPTION, null, null)));
 
     // When
@@ -133,6 +140,8 @@ public class RestEntityBuilderTest extends BasePollTest { // NOSONAR
     assertFalse(option.has("voted"));
     assertFalse(json.has("creator"));
     assertEquals(false, json.get("closed").asBoolean());
+    // An anonymous poll says so: the setting is always returned
+    assertEquals(false, json.get("votesVisible").asBoolean());
   }
 
   @Test
@@ -155,6 +164,7 @@ public class RestEntityBuilderTest extends BasePollTest { // NOSONAR
     PollRestEntity pollRestEntity = new PollRestEntity();
     pollRestEntity.setQuestion("q1");
     pollRestEntity.setDuration("1day");
+    pollRestEntity.setVotesVisible(true);
 
     // When
     Poll poll = RestEntityBuilder.toPoll(pollRestEntity);
@@ -162,6 +172,9 @@ public class RestEntityBuilderTest extends BasePollTest { // NOSONAR
     // Then: the dates are left to the service, which knows the scheduled publication
     assertEquals("q1", poll.getQuestion());
     assertEquals("1day", poll.getDurationType());
+    assertTrue(poll.isVotesVisible());
+    // Not sent: anonymous
+    assertFalse(RestEntityBuilder.toPoll(new PollRestEntity()).isVotesVisible());
     assertNull(poll.getCreatedDate());
     assertNull(poll.getEndDate());
   }

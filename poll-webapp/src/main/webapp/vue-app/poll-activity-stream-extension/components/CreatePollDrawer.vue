@@ -101,6 +101,43 @@ Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
             <v-list-item
               class="px-0"
               dense>
+              <v-radio-group
+                v-model="poll.votesVisible"
+                class="poll-votes-visibility mt-5 mb-0 pt-0"
+                hide-details>
+                <template #label>
+                  <span class="text-body font-weight-bold">
+                    {{ $t('composer.poll.create.drawer.field.votesVisibility.label') }}
+                  </span>
+                </template>
+                <v-radio
+                  id="pollVotesAnonymous"
+                  :value="false"
+                  class="align-start mt-2">
+                  <template #label>
+                    <div class="d-flex flex-column">
+                      <span class="text-body">{{ $t('composer.poll.create.drawer.field.votesVisibility.anonymous') }}</span>
+                      <span class="text-subtitle">{{ $t('composer.poll.create.drawer.field.votesVisibility.anonymous.subtitle') }}</span>
+                    </div>
+                  </template>
+                </v-radio>
+                <v-radio
+                  id="pollVotesVisible"
+                  :value="true"
+                  class="align-start">
+                  <template #label>
+                    <div class="d-flex flex-column">
+                      <span class="text-body">{{ $t('composer.poll.create.drawer.field.votesVisibility.visible') }}</span>
+                      <span class="text-subtitle">{{ $t('composer.poll.create.drawer.field.votesVisibility.visible.subtitle') }}</span>
+                    </div>
+                  </template>
+                </v-radio>
+              </v-radio-group>
+            </v-list-item>
+
+            <v-list-item
+              class="px-0"
+              dense>
               <label
                 for="pollSelectedDuration"
                 class="text-body font-weight-bold mb-3 mt-5">
@@ -230,8 +267,8 @@ export default {
   },
   methods: {
     intializeDrawerFields() {
-      // Created with its keys, so that the duration select is reactive
-      this.poll = {duration: '1week'};
+      // Created with its keys, so that the duration select and the votes visibility are reactive
+      this.poll = {duration: '1week', votesVisible: false};
       this.endDay = null;
       this.options = [
         {

@@ -59,4 +59,7 @@ public class PollRestEntity {
    * scheduled, else null to post it immediately
    */
   private Long                       publicationStartTime;
+
+  /** Whether voters see who voted, chosen at creation; absent on a creation means anonymous. */
+  private Boolean                    votesVisible;
 }

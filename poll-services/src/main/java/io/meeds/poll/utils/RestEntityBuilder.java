@@ -43,6 +43,7 @@ public class RestEntityBuilder {
     pollRestEntity.setEndDateTime(pollView.getEndDate().getTime());
     pollRestEntity.setCreator(pollView.getCreator());
     pollRestEntity.setClosed(pollView.isClosed());
+    pollRestEntity.setVotesVisible(pollView.isVotesVisible());
     pollRestEntity.setOptions(pollView.getOptions()
                                       .stream()
                                       .map(option -> new PollOptionRestEntity(option.getId(),
@@ -60,6 +61,7 @@ public class RestEntityBuilder {
     pollRestEntity.setQuestion(poll.getQuestion());
     pollRestEntity.setOptions(pollOptionRestEntities);
     pollRestEntity.setEndDateTime(poll.getEndDate().getTime());
+    pollRestEntity.setVotesVisible(poll.isVotesVisible());
     IdentityManager identityManager = CommonsUtils.getService(IdentityManager.class);
     if (identityManager.getIdentity(String.valueOf(poll.getCreatorId())) != null) {
       pollRestEntity.setCreator(identityManager.getIdentity(String.valueOf(poll.getCreatorId())).getRemoteId());
@@ -91,6 +93,7 @@ public class RestEntityBuilder {
     poll.setQuestion(pollRestEntity.getQuestion());
     // The dates are computed by the service, which knows the scheduled publication
     poll.setDurationType(pollRestEntity.getDuration());
+    poll.setVotesVisible(Boolean.TRUE.equals(pollRestEntity.getVotesVisible()));
     if (PollUtils.CUSTOM_DURATION.equals(pollRestEntity.getDuration()) && pollRestEntity.getEndDateTime() > 0) {
       poll.setEndDate(new Date(pollRestEntity.getEndDateTime()));
     }

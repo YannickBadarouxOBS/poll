@@ -45,4 +45,7 @@ public class Poll {
 
   /** The duration chosen at creation (1day, 1week...), null for a poll created before it was stored. */
   private String durationType;
+
+  /** Whether voters see who voted, chosen at creation; false (anonymous) for a poll created before. */
+  private boolean votesVisible;
 }
