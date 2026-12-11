@@ -47,6 +47,17 @@ export const getPollById = (pollId) => {
   }).then(handleResponse);
 };
 
+export const updateVote = (pollId, optionIds) => {
+  return fetch(`/poll/rest/polls/${pollId}/vote`, {
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    credentials: 'include',
+    method: 'PUT',
+    body: JSON.stringify({optionIds}),
+  }).then(handleResponse);
+};
+
 export const vote = (optionId) => {
   return fetch(`/poll/rest/polls/vote/${optionId}`, {
     headers: {
