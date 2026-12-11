@@ -168,7 +168,7 @@ class PollRestTest {
   }
 
   private static PollView pollView() {
-    return new PollView(POLL_ID, "Lunch?", new Date(11508484583260L), "creator", false, false, List.of());
+    return new PollView(POLL_ID, "Lunch?", new Date(11508484583260L), "creator", false, false, false, List.of());
   }
 
   private static PollRestEntity pollRequest() {

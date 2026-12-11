@@ -935,6 +935,25 @@ public class PollServiceTest extends BasePollTest { // NOSONAR
   }
 
   @Test
+  public void getPollViewTellsWhetherItAllowsMultipleAnswers() throws Exception {
+    org.exoplatform.services.security.Identity testUser1Identity = new org.exoplatform.services.security.Identity(TESTUSER_1);
+    Poll multiple = new Poll();
+    multiple.setQuestion("q1");
+    multiple.setDurationType(ONE_WEEK);
+    multiple.setMultipleAnswers(true);
+    Poll multiplePoll = pollService.createPoll(multiple,
+                                               List.of(secondOption(), secondOption()),
+                                               space.getId(),
+                                               MESSAGE,
+                                               testUser1Identity,
+                                               new ArrayList<>());
+    Poll singlePoll = createPoll(testUser1Identity, List.of(secondOption(), secondOption()));
+
+    assertTrue(pollService.getPollView(multiplePoll.getId(), testUser1Identity).isMultipleAnswers());
+    assertFalse(pollService.getPollView(singlePoll.getId(), testUser1Identity).isMultipleAnswers());
+  }
+
+  @Test
   public void getPollViewTellsWhetherTheVotesAreVisible() throws Exception {
     org.exoplatform.services.security.Identity testUser1Identity = new org.exoplatform.services.security.Identity(TESTUSER_1);
     Poll visible = new Poll();

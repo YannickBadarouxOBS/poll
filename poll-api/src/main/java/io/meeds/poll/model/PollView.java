@@ -48,5 +48,8 @@ public class PollView {
   /** Whether the creator chose to show who voted, set at creation. */
   private boolean              votesVisible;
 
+  /** Whether a voter may choose several options, set at creation. */
+  private boolean              multipleAnswers;
+
   private List<PollOptionView> options;
 }

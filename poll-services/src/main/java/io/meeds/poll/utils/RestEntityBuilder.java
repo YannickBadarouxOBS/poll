@@ -44,6 +44,7 @@ public class RestEntityBuilder {
     pollRestEntity.setCreator(pollView.getCreator());
     pollRestEntity.setClosed(pollView.isClosed());
     pollRestEntity.setVotesVisible(pollView.isVotesVisible());
+    pollRestEntity.setMultipleAnswers(pollView.isMultipleAnswers());
     pollRestEntity.setOptions(pollView.getOptions()
                                       .stream()
                                       .map(option -> new PollOptionRestEntity(option.getId(),
@@ -62,6 +63,7 @@ public class RestEntityBuilder {
     pollRestEntity.setOptions(pollOptionRestEntities);
     pollRestEntity.setEndDateTime(poll.getEndDate().getTime());
     pollRestEntity.setVotesVisible(poll.isVotesVisible());
+    pollRestEntity.setMultipleAnswers(poll.isMultipleAnswers());
     IdentityManager identityManager = CommonsUtils.getService(IdentityManager.class);
     if (identityManager.getIdentity(String.valueOf(poll.getCreatorId())) != null) {
       pollRestEntity.setCreator(identityManager.getIdentity(String.valueOf(poll.getCreatorId())).getRemoteId());
