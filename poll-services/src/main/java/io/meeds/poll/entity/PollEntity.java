@@ -63,4 +63,7 @@ public class PollEntity implements Serializable {
 
   @Column(name = "VOTES_VISIBLE", nullable = false)
   private boolean           votesVisible;
+
+  @Column(name = "MULTIPLE_ANSWERS", nullable = false)
+  private boolean           multipleAnswers;
 }

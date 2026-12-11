@@ -165,6 +165,7 @@ public class RestEntityBuilderTest extends BasePollTest { // NOSONAR
     pollRestEntity.setQuestion("q1");
     pollRestEntity.setDuration("1day");
     pollRestEntity.setVotesVisible(true);
+    pollRestEntity.setMultipleAnswers(true);
 
     // When
     Poll poll = RestEntityBuilder.toPoll(pollRestEntity);
@@ -175,6 +176,9 @@ public class RestEntityBuilderTest extends BasePollTest { // NOSONAR
     assertTrue(poll.isVotesVisible());
     // Not sent: anonymous
     assertFalse(RestEntityBuilder.toPoll(new PollRestEntity()).isVotesVisible());
+    assertTrue(poll.isMultipleAnswers());
+    // Not sent: single choice
+    assertFalse(RestEntityBuilder.toPoll(new PollRestEntity()).isMultipleAnswers());
     assertNull(poll.getCreatedDate());
     assertNull(poll.getEndDate());
   }

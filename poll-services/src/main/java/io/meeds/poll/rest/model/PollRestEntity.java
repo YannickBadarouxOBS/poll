@@ -62,4 +62,7 @@ public class PollRestEntity {
 
   /** Whether voters see who voted, chosen at creation; absent on a creation means anonymous. */
   private Boolean                    votesVisible;
+
+  /** Whether a voter may choose several options, chosen at creation; absent on a creation means single choice. */
+  private Boolean                    multipleAnswers;
 }

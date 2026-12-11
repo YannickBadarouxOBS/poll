@@ -913,6 +913,28 @@ public class PollServiceTest extends BasePollTest { // NOSONAR
   }
 
   @Test
+  public void createPollStoresWhetherItAllowsMultipleAnswers() throws IllegalAccessException {
+    org.exoplatform.services.security.Identity testUser1Identity = new org.exoplatform.services.security.Identity(TESTUSER_1);
+    Poll multiple = new Poll();
+    multiple.setQuestion("q1");
+    multiple.setDurationType(ONE_WEEK);
+    multiple.setMultipleAnswers(true);
+
+    Poll multiplePoll = pollService.createPoll(multiple,
+                                               List.of(secondOption(), secondOption()),
+                                               space.getId(),
+                                               MESSAGE,
+                                               testUser1Identity,
+                                               new ArrayList<>());
+    // Not chosen: single choice
+    Poll singlePoll = createPoll(testUser1Identity, List.of(secondOption(), secondOption()));
+
+    // Read back from the database
+    assertTrue(pollService.getPollById(multiplePoll.getId(), testUser1Identity).isMultipleAnswers());
+    assertFalse(pollService.getPollById(singlePoll.getId(), testUser1Identity).isMultipleAnswers());
+  }
+
+  @Test
   public void getPollViewTellsWhetherTheVotesAreVisible() throws Exception {
     org.exoplatform.services.security.Identity testUser1Identity = new org.exoplatform.services.security.Identity(TESTUSER_1);
     Poll visible = new Poll();

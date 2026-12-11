@@ -94,6 +94,7 @@ public class RestEntityBuilder {
     // The dates are computed by the service, which knows the scheduled publication
     poll.setDurationType(pollRestEntity.getDuration());
     poll.setVotesVisible(Boolean.TRUE.equals(pollRestEntity.getVotesVisible()));
+    poll.setMultipleAnswers(Boolean.TRUE.equals(pollRestEntity.getMultipleAnswers()));
     if (PollUtils.CUSTOM_DURATION.equals(pollRestEntity.getDuration()) && pollRestEntity.getEndDateTime() > 0) {
       poll.setEndDate(new Date(pollRestEntity.getEndDateTime()));
     }
