@@ -136,6 +136,26 @@ Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
             </v-list-item>
 
             <v-list-item
+              class="px-0 mt-4"
+              dense>
+              <div class="d-flex align-center flex-grow-1">
+                <label
+                  for="pollMultipleAnswers"
+                  class="d-flex flex-column flex-grow-1 text-start">
+                  <span class="text-body">{{ $t('composer.poll.create.drawer.field.multipleAnswers.label') }}</span>
+                  <span class="text-subtitle">{{ $t('composer.poll.create.drawer.field.multipleAnswers.subtitle') }}</span>
+                </label>
+                <v-switch
+                  id="pollMultipleAnswers"
+                  v-model="poll.multipleAnswers"
+                  class="poll-multiple-answers mt-0 pt-0 ms-4"
+                  hide-details />
+                <!-- Its right edge lines up with the option fields -->
+                <span class="poll-option-remove-slot ms-2"></span>
+              </div>
+            </v-list-item>
+
+            <v-list-item
               class="px-0"
               dense>
               <label
@@ -268,7 +288,7 @@ export default {
   methods: {
     intializeDrawerFields() {
       // Created with its keys, so that the duration select and the votes visibility are reactive
-      this.poll = {duration: '1week', votesVisible: false};
+      this.poll = {duration: '1week', votesVisible: false, multipleAnswers: false};
       this.endDay = null;
       this.options = [
         {

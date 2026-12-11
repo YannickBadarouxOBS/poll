@@ -126,6 +126,7 @@ export default {
         duration: this.savedPoll.duration,
         endDateTime: this.savedPoll.endDateTime || null,
         votesVisible: this.savedPoll.votesVisible === true,
+        multipleAnswers: this.savedPoll.multipleAnswers === true,
         message: scheduled ? detail.message : detail,
         files: this.files,
         publicationStartTime,
