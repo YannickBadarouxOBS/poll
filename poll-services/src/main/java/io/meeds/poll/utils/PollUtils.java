@@ -57,6 +57,8 @@ public class PollUtils {
 
   public static final String VOTE_POLL                         = "meeds.poll.votePoll";
 
+  public static final String REMOVE_VOTE                       = "meeds.poll.removeVote";
+
   public static final String CREATE_POLL_OPERATION_NAME        = "createPoll";
 
   public static final String VOTE_POLL_OPERATION_NAME          = "votePoll";

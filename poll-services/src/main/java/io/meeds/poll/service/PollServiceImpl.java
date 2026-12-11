@@ -23,6 +23,9 @@ import java.time.ZonedDateTime;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.Map;
 
 import org.apache.commons.lang3.StringUtils;
@@ -169,6 +172,73 @@ public class PollServiceImpl implements PollService {
                         poll.isVotesVisible(),
                         poll.isMultipleAnswers(),
                         options);
+  }
+
+  @Override
+  public PollView updateVote(long pollId,
+                             List<Long> optionIds,
+                             org.exoplatform.services.security.Identity currentIdentity) throws ObjectNotFoundException,
+                                                                                         IllegalAccessException {
+    Poll poll = pollStorage.getPollById(pollId);
+    Space space = poll == null ? null : spaceService.getSpaceById(String.valueOf(poll.getSpaceId()));
+    if (poll == null || !canViewPoll(space, currentIdentity)) {
+      throw new ObjectNotFoundException(String.format("Poll %s not found for user %s", pollId, currentIdentity.getUserId()));
+    }
+    // Voting takes a membership of the space of the poll, never of a space the client names
+    if (!spaceService.isMember(space, currentIdentity.getUserId())) {
+      throw new IllegalAccessException(String.format("User %s is not a member of the space of poll %s",
+                                                     currentIdentity.getUserId(),
+                                                     pollId));
+    }
+    if (!poll.getEndDate().after(new Date())) {
+      throw new IllegalArgumentException("poll.closed");
+    }
+    if (optionIds == null || optionIds.stream().anyMatch(Objects::isNull)) {
+      throw new IllegalArgumentException("poll.options.unknown");
+    }
+    Set<Long> selection = Set.copyOf(optionIds);
+    Set<Long> pollOptionIds = pollStorage.getPollOptionsByPollId(pollId).stream().map(PollOption::getId).collect(Collectors.toSet());
+    if (!pollOptionIds.containsAll(selection)) {
+      throw new IllegalArgumentException("poll.options.unknown");
+    }
+    if (!poll.isMultipleAnswers() && selection.size() > 1) {
+      throw new IllegalArgumentException("poll.vote.single");
+    }
+    long voterId = PollUtils.getUserIdentityId(identityManager, currentIdentity.getUserId());
+    List<Long> previousSelection = replaceSelectionAtomically(pollId, voterId, selection);
+    // Committed: the events may now leave (points on the first vote only, spec 3.4 Vote transitions)
+    if (previousSelection.isEmpty() && !selection.isEmpty()) {
+      PollUtils.broadcastEvent(PollUtils.VOTE_POLL, currentIdentity.getUserId(), poll);
+    } else if (!previousSelection.isEmpty() && selection.isEmpty()) {
+      PollUtils.broadcastEvent(PollUtils.REMOVE_VOTE, currentIdentity.getUserId(), poll);
+    }
+    return getPollView(pollId, currentIdentity);
+  }
+
+  /**
+   * Replaces the selection of the voter in one transaction: the deselected
+   * options are deleted, then the newly selected ones inserted, so that they
+   * never touch the same row. Package-private: the woven aspect advises it, and
+   * it never broadcasts nor calls social.
+   *
+   * @return the options the voter selected before
+   */
+  @ContainerTransactional(atomic = true)
+  List<Long> replaceSelectionAtomically(long pollId, long voterId, Set<Long> selection) {
+    List<Long> previousSelection = pollStorage.getVotedOptionIds(pollId, voterId);
+    List<Long> deselected = previousSelection.stream().filter(optionId -> !selection.contains(optionId)).toList();
+    if (!deselected.isEmpty()) {
+      pollStorage.deletePollVotes(deselected, voterId);
+    }
+    Date voteDate = new Date();
+    selection.stream().filter(optionId -> !previousSelection.contains(optionId)).forEach(optionId -> {
+      PollVote pollVote = new PollVote();
+      pollVote.setPollOptionId(optionId);
+      pollVote.setVoterId(voterId);
+      pollVote.setVoteDate(voteDate);
+      pollStorage.createPollVote(pollVote);
+    });
+    return previousSelection;
   }
 
   /**
