@@ -314,6 +314,22 @@ public class RestEntityBuilderTest extends BasePollTest { // NOSONAR
   }
 
   @Test
+  public void testFromPollViewCarriesTheRightToExportAndFromPollNeverDoes() {
+    PollView pollView = pollView("creator", false, true, false, List.of());
+    pollView.setCanExport(true);
+    Poll poll = new Poll();
+    poll.setId(1L);
+    poll.setEndDate(endDate);
+
+    JsonNode viewJson = JsonMapper.builder().build().valueToTree(RestEntityBuilder.fromPollView(pollView));
+    JsonNode activityJson = JsonMapper.builder().build().valueToTree(RestEntityBuilder.fromPoll(poll, List.of()));
+
+    assertEquals(true, viewJson.get("canExport").asBoolean());
+    // The poll of the activity is cached for every viewer: a right that depends on who asks is not in it
+    assertFalse(activityJson.has("canExport"));
+  }
+
+  @Test
   public void testFromPollNeverCarriesTheResults() {
     // The poll of the activity is cached for every viewer: neither the verdict nor the figures are in it
     Poll poll = new Poll();

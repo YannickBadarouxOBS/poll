@@ -18,15 +18,25 @@
  */
 package io.meeds.poll.service;
 
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.Map;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
@@ -36,10 +46,12 @@ import org.springframework.stereotype.Service;
 
 import org.exoplatform.commons.exception.ObjectNotFoundException;
 import org.exoplatform.portal.config.UserACL;
+import org.exoplatform.services.resources.ResourceBundleService;
 import org.exoplatform.social.core.activity.model.ActivityFile;
 import org.exoplatform.social.core.activity.model.ExoSocialActivity;
 import org.exoplatform.social.core.activity.model.ExoSocialActivityImpl;
 import org.exoplatform.social.core.identity.model.Identity;
+import org.exoplatform.social.core.identity.model.Profile;
 import org.exoplatform.social.core.identity.provider.OrganizationIdentityProvider;
 import org.exoplatform.social.core.identity.provider.SpaceIdentityProvider;
 import org.exoplatform.social.core.manager.ActivityManager;
@@ -56,6 +68,7 @@ import io.meeds.poll.model.PollVote;
 import io.meeds.poll.model.PollVoteConflictException;
 import io.meeds.poll.storage.PollStorage;
 import io.meeds.poll.utils.PollUtils;
+import io.meeds.poll.utils.PollVotersCsv;
 
 @Service
 public class PollServiceImpl implements PollService {
@@ -68,6 +81,12 @@ public class PollServiceImpl implements PollService {
 
   /** How many voters of an option the answer carries: the whole list is a page of its own. */
   private static final int FIRST_VOTERS_COUNT = 3;
+
+  /** The server resource bundle of the poll: the labels of the columns of the export. */
+  private static final String EXPORT_BUNDLE = "locale.portlet.Poll";
+
+  /** How many votes are read at a time to write the export. */
+  private static final int EXPORT_PAGE_SIZE = 500;
 
   @Autowired
   private PollStorage     pollStorage;
@@ -83,6 +102,9 @@ public class PollServiceImpl implements PollService {
   
   @Autowired
   private UserACL userACL;
+
+  @Autowired
+  private ResourceBundleService resourceBundleService;
 
   @Override
   public Poll createPoll(Poll poll, // NOSONAR
@@ -196,7 +218,8 @@ public class PollServiceImpl implements PollService {
                         poll.isMultipleAnswers(),
                         options,
                         resultsVisible,
-                        totalVoters);
+                        totalVoters,
+                        poll.isVotesVisible() && canManagePoll(poll, currentIdentity));
   }
 
   @Override
@@ -231,6 +254,107 @@ public class PollServiceImpl implements PollService {
                       .map(voterId -> identityManager.getIdentity(String.valueOf(voterId)))
                       .filter(Objects::nonNull)
                       .toList();
+  }
+
+  @Override
+  public void exportVoters(long pollId,
+                           OutputStream out,
+                           Locale locale,
+                           org.exoplatform.services.security.Identity currentIdentity) throws ObjectNotFoundException,
+                                                                                       IllegalAccessException,
+                                                                                       IOException {
+    exportVoters(pollId, out, locale, currentIdentity, EXPORT_PAGE_SIZE);
+  }
+
+  @Override
+  public String getVotersFileName(long pollId,
+                                  Locale locale,
+                                  ZoneId zone,
+                                  org.exoplatform.services.security.Identity currentIdentity) throws ObjectNotFoundException,
+                                                                                              IllegalAccessException {
+    Poll poll = getExportablePoll(pollId, currentIdentity);
+    String suffix = resourceBundleService.getResourceBundle(EXPORT_BUNDLE, locale).getString("poll.export.fileSuffix");
+    return PollVotersCsv.fileName(LocalDate.now(zone), poll.getQuestion(), suffix);
+  }
+
+  /** The export, reading the votes {@code pageSize} at a time. */
+  void exportVoters(long pollId,
+                    OutputStream out,
+                    Locale locale,
+                    org.exoplatform.services.security.Identity currentIdentity,
+                    int pageSize) throws ObjectNotFoundException, IllegalAccessException, IOException {
+    getExportablePoll(pollId, currentIdentity);
+    ResourceBundle labels = resourceBundleService.getResourceBundle(EXPORT_BUNDLE, locale);
+    Map<Long, String> optionTexts = pollStorage.getPollOptionsByPollId(pollId)
+                                               .stream()
+                                               .collect(Collectors.toMap(PollOption::getId,
+                                                                         option -> PollVotersCsv.plainText(option.getDescription())));
+    Writer writer = new OutputStreamWriter(out, StandardCharsets.UTF_8);
+    writer.write(PollVotersCsv.BYTE_ORDER_MARK);
+    writer.write(PollVotersCsv.line(List.of(labels.getString("poll.export.firstName"),
+                                            labels.getString("poll.export.lastName"),
+                                            labels.getString("poll.export.vote"))));
+    // The votes come ordered by voter: a voter is complete when the next vote is another voter's, which can be on the next page
+    long voterId = -1;
+    List<String> votes = new ArrayList<>();
+    long afterVoterId = -1;
+    long afterOptionId = -1;
+    List<long[]> page;
+    do {
+      page = pollStorage.getVotesAfter(pollId, afterVoterId, afterOptionId, pageSize);
+      for (long[] vote : page) {
+        if (vote[0] != voterId) {
+          writeVoterRow(writer, voterId, votes);
+          voterId = vote[0];
+          votes = new ArrayList<>();
+        }
+        votes.add(optionTexts.getOrDefault(vote[1], ""));
+      }
+      if (!page.isEmpty()) {
+        afterVoterId = page.get(page.size() - 1)[0];
+        afterOptionId = page.get(page.size() - 1)[1];
+      }
+    } while (page.size() == pageSize);
+    writeVoterRow(writer, voterId, votes);
+    writer.flush();
+  }
+
+  /** The poll to export: not revealed to who cannot read it, and never exported when anonymous, whoever asks. */
+  private Poll getExportablePoll(long pollId,
+                                 org.exoplatform.services.security.Identity currentIdentity) throws ObjectNotFoundException,
+                                                                                             IllegalAccessException {
+    Poll poll = pollStorage.getPollById(pollId);
+    Space space = poll == null ? null : spaceService.getSpaceById(String.valueOf(poll.getSpaceId()));
+    // The poll and the right to read it are told apart by nothing: a poll is never revealed
+    if (poll == null || !canViewPoll(space, currentIdentity)) {
+      throw new ObjectNotFoundException(String.format("Poll %s not found for user %s", pollId, currentIdentity.getUserId()));
+    }
+    if (!poll.isVotesVisible() || !canManagePoll(poll, currentIdentity)) {
+      throw new IllegalAccessException(String.format("User %s may not export the voters of poll %s",
+                                                     currentIdentity.getUserId(),
+                                                     pollId));
+    }
+    return poll;
+  }
+
+  /** One row for a voter; none for a voter whose account is gone or disabled, nor before the first voter. */
+  private void writeVoterRow(Writer writer, long voterId, List<String> optionTexts) throws IOException {
+    if (voterId < 0) {
+      return;
+    }
+    Identity voter = identityManager.getIdentity(String.valueOf(voterId));
+    if (voter == null || voter.isDeleted() || !voter.isEnable()) {
+      return;
+    }
+    Profile profile = voter.getProfile();
+    writer.write(PollVotersCsv.line(List.of(propertyOf(profile, Profile.FIRST_NAME),
+                                            propertyOf(profile, Profile.LAST_NAME),
+                                            String.join(",", optionTexts))));
+  }
+
+  private static String propertyOf(Profile profile, String name) {
+    Object value = profile == null ? null : profile.getProperty(name);
+    return value == null ? "" : value.toString();
   }
 
   /** The identities of the most recent voters of an option: one query, and none for an option nobody chose. */

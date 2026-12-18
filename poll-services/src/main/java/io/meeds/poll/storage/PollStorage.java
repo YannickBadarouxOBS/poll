@@ -145,6 +145,18 @@ public class PollStorage {
     return pollVoteDAO.findVoterIdsByOptionId(pollOptionId, new OffsetPageRequest(offset, limit));
   }
 
+  /**
+   * A page of the votes of the poll, as pairs of voter id and option id,
+   * ordered by voter then option, after the given pair ({@code -1, -1} for the
+   * first page).
+   */
+  public List<long[]> getVotesAfter(long pollId, long afterVoterId, long afterOptionId, int limit) {
+    return pollVoteDAO.findVotesAfter(pollId, afterVoterId, afterOptionId, new OffsetPageRequest(0, limit))
+                      .stream()
+                      .map(row -> new long[] { ((Number) row[0]).longValue(), ((Number) row[1]).longValue() })
+                      .toList();
+  }
+
   public boolean didVote(long currentUserIdentityId, Long pollId) {
     return pollVoteDAO.countByPollIdAndVoterId(pollId, currentUserIdentityId) > 0;
   }

@@ -25,7 +25,7 @@
     tabindex="0"
     @mouseenter="seeAllShown = true"
     @mouseleave="seeAllShown = false"
-    @focusin="seeAllShown = true"
+    @focusin="showSeeAllOnKeyboardFocus"
     @focusout="seeAllShown = false"
     @click.capture.stop.prevent="openVotes"
     @keydown.enter.space.prevent.stop="openVotes">
@@ -79,7 +79,28 @@ export default {
       return this.voters.map(this.$pollUtils.voterIdentity);
     },
   },
+  created() {
+    // The last thing the user did, to tell a focus from the keyboard from one given back by a drawer
+    this.keyboardWasUsedLast = false;
+    document.addEventListener('keydown', this.rememberKeyboard, true);
+    document.addEventListener('pointerdown', this.rememberPointer, true);
+  },
+  beforeDestroy() {
+    document.removeEventListener('keydown', this.rememberKeyboard, true);
+    document.removeEventListener('pointerdown', this.rememberPointer, true);
+  },
   methods: {
+    rememberKeyboard() {
+      this.keyboardWasUsedLast = true;
+    },
+    rememberPointer() {
+      this.keyboardWasUsedLast = false;
+    },
+    // The drawer gives the focus back to the group when it closes after a click outside it:
+    // that focus is not the keyboard's, and the avatars must show again
+    showSeeAllOnKeyboardFocus() {
+      this.seeAllShown = this.keyboardWasUsedLast;
+    },
     openVotes() {
       // The drawer of the votes is another story: it listens to this event
       document.dispatchEvent(new CustomEvent('poll-votes-drawer-open', {detail: {pollId: this.pollId}}));

@@ -16,19 +16,28 @@
 package io.meeds.poll.rest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,6 +47,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletResponse;
 
 import org.exoplatform.commons.exception.ObjectNotFoundException;
 import org.exoplatform.services.security.ConversationState;
@@ -255,6 +265,101 @@ class PollRestTest {
     assertRefusal(pollRest.getOptionVoters(String.valueOf(POLL_ID), "7", "abc", "10"), 400, null);
     assertRefusal(pollRest.getOptionVoters(String.valueOf(POLL_ID), "7", "0", "abc"), 400, null);
     verify(pollService, never()).getOptionVoters(anyLong(), anyLong(), anyInt(), anyInt(), any());
+  }
+
+  private static void assertNothingDownloadable(MockHttpServletResponse response, int status) throws Exception {
+    assertEquals(status, response.getStatus());
+    assertEquals("no-store, private", response.getHeader("Cache-Control"));
+    assertNull(response.getHeader("Content-Disposition"), "a refusal is not a file");
+    assertEquals(0, response.getContentAsByteArray().length);
+  }
+
+  private static final String EXPORT_FILE_NAME = "20261205_Which topic_voters list.csv";
+
+  private void stubFileName() throws Exception {
+    when(pollService.getVotersFileName(eq(POLL_ID), any(), any(), eq(viewer))).thenReturn(EXPORT_FILE_NAME);
+  }
+
+  @Test
+  void exportVotersAnswersAnAttachmentThatNoCacheKeeps() throws Exception {
+    stubFileName();
+    doAnswer(call -> {
+      ((OutputStream) call.getArgument(1)).write("\uFEFFrows".getBytes(StandardCharsets.UTF_8));
+      return null;
+    }).when(pollService).exportVoters(eq(POLL_ID), any(), eq(Locale.ENGLISH), eq(viewer));
+    MockHttpServletResponse response = new MockHttpServletResponse();
+
+    pollRest.exportVoters(String.valueOf(POLL_ID), "Europe/Paris", response);
+
+    assertEquals(200, response.getStatus());
+    assertEquals("no-store, private", response.getHeader("Cache-Control"));
+    assertEquals("text/csv;charset=UTF-8", response.getContentType());
+    assertEquals("attachment; filename=\"20261205_Which topic_voters list.csv\"; "
+        + "filename*=UTF-8''20261205_Which%20topic_voters%20list.csv", response.getHeader("Content-Disposition"));
+    assertEquals("\uFEFFrows", response.getContentAsString(StandardCharsets.UTF_8));
+  }
+
+  @Test
+  void exportVotersGivesTheZoneOfTheRequesterToNameTheFile() throws Exception {
+    stubFileName();
+
+    pollRest.exportVoters(String.valueOf(POLL_ID), "Pacific/Kiritimati", new MockHttpServletResponse());
+
+    verify(pollService).getVotersFileName(eq(POLL_ID), any(), eq(ZoneId.of("Pacific/Kiritimati")), eq(viewer));
+  }
+
+  @Test
+  void exportVotersWithAMissingOrUnknownZoneUsesUtcAndStillAnswers200() throws Exception {
+    stubFileName();
+    for (String zone : new String[] { null, "", "Nowhere/Zone", "../../etc" }) {
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      pollRest.exportVoters(String.valueOf(POLL_ID), zone, response);
+      assertEquals(200, response.getStatus(), "zone " + zone);
+    }
+    verify(pollService, times(4)).getVotersFileName(eq(POLL_ID), any(), eq(ZoneOffset.UTC), eq(viewer));
+  }
+
+  @Test
+  void exportVotersOfAPollThatCannotBeReadAnswers404WithNoStore() throws Exception {
+    when(pollService.getVotersFileName(eq(POLL_ID), any(), any(), eq(viewer))).thenThrow(new ObjectNotFoundException("not found"));
+    MockHttpServletResponse response = new MockHttpServletResponse();
+
+    pollRest.exportVoters(String.valueOf(POLL_ID), null, response);
+
+    assertNothingDownloadable(response, 404);
+    verify(pollService, never()).exportVoters(anyLong(), any(), any(), any());
+  }
+
+  @Test
+  void exportVotersRefusedByTheServiceAnswers403WithNoStoreAndNoFile() throws Exception {
+    when(pollService.getVotersFileName(eq(POLL_ID), any(), any(), eq(viewer))).thenThrow(new IllegalAccessException("anonymous"));
+    MockHttpServletResponse response = new MockHttpServletResponse();
+
+    pollRest.exportVoters(String.valueOf(POLL_ID), null, response);
+
+    assertNothingDownloadable(response, 403);
+    verify(pollService, never()).exportVoters(anyLong(), any(), any(), any());
+  }
+
+  @Test
+  void exportVotersRefusedAfterTheHeadersAreSetStillAnswersNoFile() throws Exception {
+    stubFileName();
+    doThrow(new IllegalAccessException("anonymous")).when(pollService).exportVoters(eq(POLL_ID), any(), any(), eq(viewer));
+    MockHttpServletResponse response = new MockHttpServletResponse();
+
+    pollRest.exportVoters(String.valueOf(POLL_ID), null, response);
+
+    assertNothingDownloadable(response, 403);
+  }
+
+  @Test
+  void exportVotersWithANonNumericIdAnswers400WithNoStore() throws Exception {
+    MockHttpServletResponse response = new MockHttpServletResponse();
+
+    pollRest.exportVoters("abc", null, response);
+
+    assertNothingDownloadable(response, 400);
+    verify(pollService, never()).getVotersFileName(anyLong(), any(), any(), any());
   }
 
   private static void assertRefusal(ResponseEntity<?> response, int status, String code) {

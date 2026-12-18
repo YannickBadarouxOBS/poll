@@ -71,4 +71,7 @@ public class PollRestEntity {
 
   /** The people who voted, each counted once; absent when the viewer may not see the results. */
   private Integer                    totalVoters;
+
+  /** Whether the viewer may export the voters; absent in the activity, which is the same for every viewer. */
+  private Boolean                    canExport;
 }

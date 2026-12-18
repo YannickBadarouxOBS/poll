@@ -31,6 +31,7 @@ import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.AfterEach;
@@ -45,6 +46,7 @@ import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import org.exoplatform.commons.exception.ObjectNotFoundException;
+import org.exoplatform.services.resources.ResourceBundleService;
 import org.exoplatform.social.core.activity.model.ExoSocialActivity;
 import org.exoplatform.social.core.manager.ActivityManager;
 
@@ -1167,6 +1169,28 @@ public class PollServiceTest extends BasePollTest { // NOSONAR
   }
 
   @Test
+  public void getPollViewTellsWhoCanExportTheVoters() throws Exception {
+    org.exoplatform.services.security.Identity creator = new org.exoplatform.services.security.Identity(TESTUSER_1);
+    org.exoplatform.services.security.Identity member = new org.exoplatform.services.security.Identity(TESTUSER_2);
+    org.exoplatform.services.security.Identity manager = new org.exoplatform.services.security.Identity("root");
+    Poll visible = createPollWithVotes(true, creator);
+    Poll anonymous = createPollWithVotes(false, creator);
+
+    // Who may close the poll, on a poll that shows who voted: the creator and a manager of the space
+    assertTrue(pollService.getPollView(visible.getId(), creator).isCanExport());
+    assertTrue(pollService.getPollView(visible.getId(), manager).isCanExport());
+    assertFalse(pollService.getPollView(visible.getId(), member).isCanExport());
+    // An anonymous poll is never exported, whoever asks
+    assertFalse(pollService.getPollView(anonymous.getId(), creator).isCanExport());
+    assertFalse(pollService.getPollView(anonymous.getId(), manager).isCanExport());
+
+    // Open or closed
+    endPoll(visible);
+    assertTrue(pollService.getPollView(visible.getId(), creator).isCanExport());
+    assertFalse(pollService.getPollView(visible.getId(), member).isCanExport());
+  }
+
+  @Test
   public void getPollViewGivesNoVoterWhileTheResultsAreHidden() throws Exception {
     org.exoplatform.services.security.Identity creator = new org.exoplatform.services.security.Identity(TESTUSER_1);
     org.exoplatform.services.security.Identity member = new org.exoplatform.services.security.Identity(TESTUSER_2);
@@ -1323,6 +1347,276 @@ public class PollServiceTest extends BasePollTest { // NOSONAR
                  () -> pollService.getOptionVoters(poll.getId(), optionOfOther.getId(), 0, 10, creator),
                  "an option is read through its own poll only");
     assertThrows(ObjectNotFoundException.class, () -> pollService.getOptionVoters(poll.getId(), option.getId(), 0, 10, outsider));
+  }
+
+  /** The file of the export of a poll, read back as lines of cells (every cell is quoted). */
+  private List<String> exportLines(long pollId, org.exoplatform.services.security.Identity user, Locale locale) throws Exception {
+    return exportLines(pollId, user, locale, 0);
+  }
+
+  /** The same, reading the votes {@code pageSize} at a time (the size of the service when 0). */
+  private List<String> exportLines(long pollId,
+                                   org.exoplatform.services.security.Identity user,
+                                   Locale locale,
+                                   int pageSize) throws Exception {
+    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+    if (pageSize > 0) {
+      PollServiceImpl target = AopTestUtils.getUltimateTargetObject(pollService);
+      target.exportVoters(pollId, out, locale, user, pageSize);
+    } else {
+      pollService.exportVoters(pollId, out, locale, user);
+    }
+    String text = out.toString(java.nio.charset.StandardCharsets.UTF_8);
+    assertTrue(text.startsWith("\uFEFF"), "a spreadsheet reads the file as UTF-8");
+    return List.of(text.substring(1).split("\r\n", -1)).stream().filter(line -> !line.isEmpty()).toList();
+  }
+
+  private void named(String username, String firstName, String lastName) {
+    org.exoplatform.social.core.identity.model.Identity identity = identityManager.getOrCreateUserIdentity(username);
+    identity.getProfile().setProperty(org.exoplatform.social.core.identity.model.Profile.FIRST_NAME, firstName);
+    identity.getProfile().setProperty(org.exoplatform.social.core.identity.model.Profile.LAST_NAME, lastName);
+    identityManager.updateProfile(identity.getProfile());
+  }
+
+  /** The labels of the columns, as the server reads them for a language: the language is part of the value. */
+  private ResourceBundleService stubLabels() {
+    ResourceBundleService service = Mockito.mock(ResourceBundleService.class);
+    for (Locale locale : List.of(Locale.ENGLISH, Locale.FRENCH)) {
+      String suffix = " " + locale.getLanguage();
+      Mockito.when(service.getResourceBundle("locale.portlet.Poll", locale)).thenReturn(new java.util.ListResourceBundle() {
+        @Override
+        protected Object[][] getContents() {
+          return new Object[][] { { "poll.export.firstName", "First name" + suffix }, { "poll.export.lastName", "Last name" + suffix },
+              { "poll.export.vote", "Vote" + suffix }, { "poll.export.fileSuffix", "voters list" } };
+        }
+      });
+    }
+    return service;
+  }
+
+  /** A part of a test that reads the labels of the export from the stub. */
+  @FunctionalInterface
+  private interface LabelledTest {
+    void run() throws Exception;
+  }
+
+  private void withLabels(LabelledTest test) throws Exception {
+    PollServiceImpl target = AopTestUtils.getUltimateTargetObject(pollService);
+    Object real = ReflectionTestUtils.getField(target, "resourceBundleService");
+    ReflectionTestUtils.setField(target, "resourceBundleService", stubLabels());
+    try {
+      test.run();
+    } finally {
+      ReflectionTestUtils.setField(target, "resourceBundleService", real);
+    }
+  }
+
+  @Test
+  public void exportVotersWritesOneRowPerVoterWithTheirOptionsInOneCell() throws Exception {
+    org.exoplatform.services.security.Identity creator = new org.exoplatform.services.security.Identity(TESTUSER_1);
+    Poll poll = createPollWithVotes(true, creator);
+    List<PollOption> options = pollService.getPollOptionsByPollId(poll.getId(), creator);
+    named(TESTUSER_1, "Ann", "Lee");
+    named(TESTUSER_2, "=Bob", "Ray");
+    // Ann chose both options, Bob one: one row each, in the order of the options
+    voteAt(options.get(1), TESTUSER_1, new Date());
+    voteAt(options.get(0), TESTUSER_1, new Date());
+    voteAt(options.get(0), TESTUSER_2, new Date());
+
+    withLabels(() -> {
+      List<String> lines = exportLines(poll.getId(), creator, Locale.FRENCH);
+      assertEquals("\"First name fr\",\"Last name fr\",\"Vote fr\"", lines.get(0), "the labels are the ones of the requester's language");
+      assertEquals(3, lines.size(), "a header and one row per voter, not one per vote");
+      assertTrue(lines.contains("\"Ann\",\"Lee\",\"" + options.get(0).getDescription() + "," + options.get(1).getDescription() + "\""),
+                 lines.toString());
+      assertTrue(lines.contains("\"'=Bob\",\"Ray\",\"" + options.get(0).getDescription() + "\""), lines.toString());
+      assertEquals("\"First name en\",\"Last name en\",\"Vote en\"", exportLines(poll.getId(), creator, Locale.ENGLISH).get(0));
+    });
+  }
+
+  @Test
+  public void exportVotersWritesTheTextOfAnOptionWithoutItsHtml() throws Exception {
+    org.exoplatform.services.security.Identity creator = new org.exoplatform.services.security.Identity(TESTUSER_1);
+    PollOption html = new PollOption();
+    html.setDescription("<b>Yes</b> &amp; more");
+    Poll poll = new Poll();
+    poll.setQuestion("q1");
+    poll.setDurationType(ONE_WEEK);
+    poll.setVotesVisible(true);
+    poll = pollService.createPoll(poll, List.of(html, secondOption()), space.getId(), MESSAGE, creator, new ArrayList<>());
+    named(TESTUSER_1, "Ann", "Lee");
+    voteAt(pollService.getPollOptionsByPollId(poll.getId(), creator).get(0), TESTUSER_1, new Date());
+    long pollId = poll.getId();
+
+    withLabels(() -> {
+      assertEquals("\"Ann\",\"Lee\",\"Yes & more\"", exportLines(pollId, creator, Locale.ENGLISH).get(1));
+    });
+  }
+
+  @Test
+  public void exportVotersLeavesOutAVoterWhoseAccountIsGone() throws Exception {
+    org.exoplatform.services.security.Identity creator = new org.exoplatform.services.security.Identity(TESTUSER_1);
+    Poll poll = createPollWithVotes(true, creator);
+    PollOption option = pollService.getPollOptionsByPollId(poll.getId(), creator).get(0);
+    named(TESTUSER_1, "Ann", "Lee");
+    named(TESTUSER_2, "Bob", "Ray");
+    voteAt(option, TESTUSER_1, new Date());
+    voteAt(option, TESTUSER_2, new Date());
+    identityManager.deleteIdentity(identityManager.getOrCreateUserIdentity(TESTUSER_2));
+
+    withLabels(() -> {
+      List<String> lines = exportLines(poll.getId(), creator, Locale.ENGLISH);
+      assertEquals(2, lines.size(), lines.toString());
+      assertTrue(lines.get(1).startsWith("\"Ann\""), lines.toString());
+    });
+  }
+
+  @Test
+  public void exportVotersKeepsAVoterWhoseVotesSpanSeveralPagesInOneRow() throws Exception {
+    org.exoplatform.services.security.Identity creator = new org.exoplatform.services.security.Identity(TESTUSER_1);
+    Poll draft = new Poll();
+    draft.setQuestion("q1");
+    draft.setDurationType(ONE_WEEK);
+    draft.setVotesVisible(true);
+    PollOption first = new PollOption();
+    first.setDescription("pollOption1");
+    PollOption second = new PollOption();
+    second.setDescription("pollOption2");
+    PollOption third = new PollOption();
+    third.setDescription("pollOption3");
+    Poll poll = pollService.createPoll(draft, List.of(first, second, third), space.getId(), MESSAGE, creator, new ArrayList<>());
+    List<PollOption> options = pollService.getPollOptionsByPollId(poll.getId(), creator);
+    named(TESTUSER_1, "Ann", "Lee");
+    named(TESTUSER_2, "Bob", "Ray");
+    named(TESTUSER_3, "Cid", "Day");
+    for (PollOption option : options) {
+      voteAt(option, TESTUSER_1, new Date());
+      voteAt(option, TESTUSER_2, new Date());
+      voteAt(option, TESTUSER_3, new Date());
+    }
+
+    withLabels(() -> {
+      List<String> lines = exportLines(poll.getId(), creator, Locale.ENGLISH, 2);
+      assertEquals(4, lines.size(), "a page of two votes cuts every voter of three votes: " + lines);
+      for (String name : List.of("Ann", "Bob", "Cid")) {
+        assertEquals(1, lines.stream().filter(line -> line.startsWith("\"" + name + "\"")).count(), lines.toString());
+      }
+      assertTrue(lines.stream().skip(1).allMatch(line -> line.endsWith(",\"" + options.stream()
+                                                                                        .map(PollOption::getDescription)
+                                                                                        .collect(java.util.stream.Collectors.joining(","))
+          + "\"")), lines.toString());
+    });
+  }
+
+  @Test
+  public void exportVotersLeavesOutAVoterWhoseAccountIsDisabled() throws Exception {
+    org.exoplatform.services.security.Identity creator = new org.exoplatform.services.security.Identity(TESTUSER_1);
+    Poll poll = createPollWithVotes(true, creator);
+    PollOption option = pollService.getPollOptionsByPollId(poll.getId(), creator).get(0);
+    named(TESTUSER_1, "Ann", "Lee");
+    named(TESTUSER_2, "Bob", "Ray");
+    voteAt(option, TESTUSER_1, new Date());
+    voteAt(option, TESTUSER_2, new Date());
+    org.exoplatform.social.core.identity.model.Identity bob = identityManager.getOrCreateUserIdentity(TESTUSER_2);
+    bob.setEnable(false);
+    identityManager.updateIdentity(bob);
+
+    try {
+      withLabels(() -> {
+        List<String> lines = exportLines(poll.getId(), creator, Locale.ENGLISH);
+        assertEquals(2, lines.size(), lines.toString());
+        assertTrue(lines.get(1).startsWith("\"Ann\""), lines.toString());
+      });
+    } finally {
+      // The identities are shared by the tests of the class
+      bob.setEnable(true);
+      identityManager.updateIdentity(bob);
+    }
+  }
+
+  @Test
+  public void exportVotersOfAPollWithoutVoteWritesTheHeaderOnly() throws Exception {
+    org.exoplatform.services.security.Identity creator = new org.exoplatform.services.security.Identity(TESTUSER_1);
+    Poll poll = createPollWithVotes(true, creator);
+
+    withLabels(() -> assertEquals(1, exportLines(poll.getId(), creator, Locale.ENGLISH).size()));
+  }
+
+  @Test
+  public void exportVotersWritesEveryVoterWhenTheLastPageIsExactlyFull() throws Exception {
+    org.exoplatform.services.security.Identity creator = new org.exoplatform.services.security.Identity(TESTUSER_1);
+    Poll poll = createPollWithVotes(true, creator);
+    PollOption option = pollService.getPollOptionsByPollId(poll.getId(), creator).get(0);
+    named(TESTUSER_1, "Ann", "Lee");
+    named(TESTUSER_2, "Bob", "Ray");
+    named(TESTUSER_3, "Cid", "Day");
+    voteAt(option, TESTUSER_1, new Date());
+    voteAt(option, TESTUSER_2, new Date());
+    voteAt(option, TESTUSER_3, new Date());
+
+    withLabels(() -> {
+      // 3 votes, pages of 3: the end is known only by the empty page that follows
+      assertEquals(4, exportLines(poll.getId(), creator, Locale.ENGLISH, 3).size());
+      // and pages of 1 give the same file
+      assertEquals(exportLines(poll.getId(), creator, Locale.ENGLISH, 3), exportLines(poll.getId(), creator, Locale.ENGLISH, 1));
+    });
+  }
+
+  @Test
+  public void getVotersFileNameGivesTheDayOfTheZoneTheQuestionWithoutMarkupAndTheLabelOfTheLanguage() throws Exception {
+    org.exoplatform.services.security.Identity creator = new org.exoplatform.services.security.Identity(TESTUSER_1);
+    Poll poll = createPollWithVotes(true, creator);
+
+    withLabels(() -> {
+      // 25 hours apart: the two zones are never on the same day
+      String east = pollService.getVotersFileName(poll.getId(), Locale.ENGLISH, java.time.ZoneId.of("Pacific/Kiritimati"), creator);
+      String west = pollService.getVotersFileName(poll.getId(), Locale.ENGLISH, java.time.ZoneId.of("Pacific/Pago_Pago"), creator);
+      assertTrue(east.endsWith("_q1_voters list.csv"), east);
+      assertTrue(west.endsWith("_q1_voters list.csv"), west);
+      String eastDay = java.time.LocalDate.now(java.time.ZoneId.of("Pacific/Kiritimati"))
+                                          .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+      String westDay = java.time.LocalDate.now(java.time.ZoneId.of("Pacific/Pago_Pago"))
+                                          .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+      assertTrue(east.startsWith(eastDay + "_"), east);
+      assertTrue(west.startsWith(westDay + "_"), west);
+    });
+  }
+
+  @Test
+  public void getVotersFileNameIsRefusedLikeTheExport() throws Exception {
+    org.exoplatform.services.security.Identity creator = new org.exoplatform.services.security.Identity(TESTUSER_1);
+    org.exoplatform.services.security.Identity member = new org.exoplatform.services.security.Identity(TESTUSER_2);
+    org.exoplatform.services.security.Identity outsider = new org.exoplatform.services.security.Identity(TESTUSER_3);
+    Poll visible = createPollWithVotes(true, creator);
+    Poll anonymous = createPollWithVotes(false, creator);
+    java.time.ZoneId utc = java.time.ZoneOffset.UTC;
+
+    assertThrows(IllegalAccessException.class, () -> pollService.getVotersFileName(visible.getId(), Locale.ENGLISH, utc, member));
+    assertThrows(IllegalAccessException.class, () -> pollService.getVotersFileName(anonymous.getId(), Locale.ENGLISH, utc, creator));
+    assertThrows(ObjectNotFoundException.class, () -> pollService.getVotersFileName(0L, Locale.ENGLISH, utc, creator));
+    assertThrows(ObjectNotFoundException.class, () -> pollService.getVotersFileName(visible.getId(), Locale.ENGLISH, utc, outsider));
+  }
+
+  @Test
+  public void exportVotersIsRefusedToWhoCannotManageThePollAndOnAnAnonymousPoll() throws Exception {
+    org.exoplatform.services.security.Identity creator = new org.exoplatform.services.security.Identity(TESTUSER_1);
+    org.exoplatform.services.security.Identity member = new org.exoplatform.services.security.Identity(TESTUSER_2);
+    org.exoplatform.services.security.Identity manager = new org.exoplatform.services.security.Identity("root");
+    org.exoplatform.services.security.Identity outsider = new org.exoplatform.services.security.Identity(TESTUSER_3);
+    Poll visible = createPollWithVotes(true, creator);
+    Poll anonymous = createPollWithVotes(false, creator);
+    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+
+    assertThrows(IllegalAccessException.class, () -> pollService.exportVoters(visible.getId(), out, Locale.ENGLISH, member));
+    assertThrows(IllegalAccessException.class, () -> pollService.exportVoters(anonymous.getId(), out, Locale.ENGLISH, creator));
+    assertThrows(IllegalAccessException.class, () -> pollService.exportVoters(anonymous.getId(), out, Locale.ENGLISH, manager));
+    // A poll that is unknown, or that the user cannot read, is the same answer: it is not revealed
+    assertThrows(ObjectNotFoundException.class, () -> pollService.exportVoters(0L, out, Locale.ENGLISH, creator));
+    assertThrows(ObjectNotFoundException.class, () -> pollService.exportVoters(visible.getId(), out, Locale.ENGLISH, outsider));
+    assertEquals(0, out.size(), "nothing is written before the right is checked");
+
+    // A manager of the space, who is not the creator, may export
+    withLabels(() -> assertEquals(1, exportLines(visible.getId(), manager, Locale.ENGLISH).size()));
   }
 
   private void assertNoVoter(PollView view) {

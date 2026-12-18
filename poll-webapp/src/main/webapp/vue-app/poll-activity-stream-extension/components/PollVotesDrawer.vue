@@ -27,6 +27,23 @@
     <template slot="title">
       <span class="pollVotesDrawerTitle" v-text="$t('activity.poll.votesDrawer.title')"></span>
     </template>
+    <template slot="titleIcons">
+      <!-- A link: the browser saves the file, the voters never go through the page -->
+      <v-btn
+        v-if="canExport"
+        id="pollVotesDrawerExportButton"
+        :href="exportUrl"
+        :aria-label="$t('activity.poll.votesDrawer.export')"
+        :title="$t('activity.poll.votesDrawer.export')"
+        icon>
+        <v-icon
+          aria-hidden="true"
+          class="icon-default-color"
+          size="20">
+          fa-download
+        </v-icon>
+      </v-btn>
+    </template>
     <template slot="content">
       <div class="pollVotesDrawerContent pa-5">
         <div
@@ -95,6 +112,15 @@ export default {
   computed: {
     options() {
       return this.poll?.options || [];
+    },
+    // The server decides who may export; an anonymous poll is never exported, so the icon is not shown for it either
+    canExport() {
+      return !!(this.poll?.canExport && this.poll?.votesVisible);
+    },
+    // The browser tells its time zone, which gives the day in the name of the file
+    exportUrl() {
+      const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+      return `/poll/rest/polls/${this.poll?.id}/voters/export${timeZone ? `?timeZone=${encodeURIComponent(timeZone)}` : ''}`;
     },
   },
   created() {

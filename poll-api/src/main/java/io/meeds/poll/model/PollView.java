@@ -61,4 +61,10 @@ public class PollView {
 
   /** The people who voted in the poll, each counted once. Null when the results are not visible to this user. */
   private Integer              totalVoters;
+
+  /**
+   * Whether this user may export the voters: the creator and the managers of
+   * the space, on a poll that shows who voted.
+   */
+  private boolean              canExport;
 }

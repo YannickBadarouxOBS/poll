@@ -18,11 +18,19 @@
  */
 package io.meeds.poll.rest;
 
+import java.io.IOException;
+import java.time.DateTimeException;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Locale;
+
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -38,6 +46,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import org.exoplatform.commons.exception.ObjectNotFoundException;
 import org.exoplatform.common.http.HTTPStatus;
+import org.exoplatform.container.ExoContainerContext;
+import org.exoplatform.portal.localization.LocaleContextInfoUtils;
+import org.exoplatform.services.resources.LocalePolicy;
 import org.exoplatform.services.log.ExoLogger;
 import org.exoplatform.services.log.Log;
 import org.exoplatform.services.security.ConversationState;
@@ -50,6 +61,7 @@ import io.meeds.poll.model.PollVoteConflictException;
 import io.meeds.poll.rest.model.PollRestEntity;
 import io.meeds.poll.rest.model.PollVoteRestEntity;
 import io.meeds.poll.service.PollService;
+import io.meeds.poll.utils.PollVotersCsv;
 import io.meeds.poll.utils.RestEntityBuilder;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -67,6 +79,9 @@ public class PollRest  {
 
   /** A response that depends on who asks must not be stored by a shared cache. */
   private static final CacheControl NO_STORE = CacheControl.noStore().cachePrivate();
+
+  /** The server resource bundle of the poll, shared with the labels of the file. */
+  private static final String       CSV_CONTENT_TYPE = "text/csv;charset=UTF-8";
 
   @Autowired
   private PollService      pollService;
@@ -202,6 +217,78 @@ public class PollRest  {
                 limit);
       return ResponseEntity.badRequest().cacheControl(NO_STORE).build();
     }
+  }
+
+  @GetMapping(path = "{id}/voters/export")
+  @Secured("users")
+  @Operation(summary = "Export the voters of a poll", method = "GET",
+             description = "This downloads the voters of a poll as a CSV file: first name, last name and the options chosen. It is for the creator of the poll and the managers of its space, and refused on an anonymous poll.")
+  @ApiResponses(value = { @ApiResponse(responseCode = "200", description = "The CSV file, as an attachment"),
+                          @ApiResponse(responseCode = "400", description = "An id that is not a number"),
+                          @ApiResponse(responseCode = "403",
+                                       description = "An anonymous poll, or a user who neither created the poll nor manages its space"),
+                          @ApiResponse(responseCode = "404", description = "Poll not found, or not viewable by the user"),
+                          @ApiResponse(responseCode = "500", description = "Internal server error"), })
+  public void exportVoters(
+                           @Parameter(description = "Poll id", required = true)
+                           @PathVariable("id")
+                           String pollId,
+                           @Parameter(description = "Time zone of the user, which gives the day in the name of the file; UTC when absent or unknown")
+                           @RequestParam(name = "timeZone", required = false)
+                           String timeZone,
+                           HttpServletResponse response) throws IOException {
+    Identity currentIdentity = ConversationState.getCurrent().getIdentity();
+    try {
+      long id = Long.parseLong(pollId);
+      Locale locale = getUserLocale(currentIdentity.getUserId());
+      String fileName = pollService.getVotersFileName(id, locale, getZone(timeZone), currentIdentity);
+      response.setHeader(HttpHeaders.CACHE_CONTROL, NO_STORE.getHeaderValue());
+      response.setHeader(HttpHeaders.CONTENT_DISPOSITION, PollVotersCsv.contentDisposition(fileName));
+      response.setContentType(CSV_CONTENT_TYPE);
+      pollService.exportVoters(id, response.getOutputStream(), locale, currentIdentity);
+    } catch (ObjectNotFoundException e) {
+      LOG.debug("User '{}' attempts to export the voters of poll {}, absent or not viewable by them",
+                currentIdentity.getUserId(),
+                pollId);
+      refuse(response, HttpStatus.NOT_FOUND);
+    } catch (IllegalAccessException e) {
+      LOG.debug("User '{}' attempts to export the voters of poll {} that they may not export",
+                currentIdentity.getUserId(),
+                pollId);
+      refuse(response, HttpStatus.FORBIDDEN);
+    } catch (NumberFormatException e) {
+      LOG.debug("User '{}' attempts to export the voters of a poll with the non numeric id {}",
+                currentIdentity.getUserId(),
+                pollId);
+      refuse(response, HttpStatus.BAD_REQUEST);
+    } catch (IOException e) {
+      // The file is already started: nothing can be answered but the end of the transfer
+      LOG.warn("The voters of poll {} could not be written to user '{}'", pollId, currentIdentity.getUserId(), e);
+    }
+  }
+
+  /** The service refuses before it writes: nothing is sent yet, so the answer starts again without the headers of a file. */
+  private static void refuse(HttpServletResponse response, HttpStatus status) {
+    response.reset();
+    response.setStatus(status.value());
+    response.setHeader(HttpHeaders.CACHE_CONTROL, NO_STORE.getHeaderValue());
+  }
+
+  /** The day of the file is the day of the user: UTC when the browser sent no zone, or one that does not exist. */
+  private static ZoneId getZone(String timeZone) {
+    try {
+      return StringUtils.isBlank(timeZone) ? ZoneOffset.UTC : ZoneId.of(timeZone);
+    } catch (DateTimeException e) {
+      return ZoneOffset.UTC;
+    }
+  }
+
+  /** The language of the user, the way the platform chooses it; English when it cannot be told. */
+  private static Locale getUserLocale(String userId) {
+    LocalePolicy localePolicy = ExoContainerContext.getCurrentContainer() == null ? null
+                                                                                  : ExoContainerContext.getCurrentContainer()
+                                                                                                       .getComponentInstanceOfType(LocalePolicy.class);
+    return localePolicy == null ? Locale.ENGLISH : localePolicy.determineLocale(LocaleContextInfoUtils.buildLocaleContextInfo(userId));
   }
 
   @PutMapping(path = "{id}/vote", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)

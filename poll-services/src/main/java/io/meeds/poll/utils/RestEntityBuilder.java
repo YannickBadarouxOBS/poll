@@ -49,6 +49,7 @@ public class RestEntityBuilder {
     pollRestEntity.setMultipleAnswers(pollView.isMultipleAnswers());
     pollRestEntity.setResultsVisible(pollView.isResultsVisible());
     pollRestEntity.setTotalVoters(pollView.getTotalVoters());
+    pollRestEntity.setCanExport(pollView.isCanExport());
     pollRestEntity.setOptions(pollView.getOptions()
                                       .stream()
                                       .map(option -> new PollOptionRestEntity(option.getId(),

@@ -30,6 +30,12 @@
       <artifactId>gamification-services</artifactId>
       <scope>provided</scope>
     </dependency>
+    <!-- Removes the HTML of the question and of the options in the exported file -->
+    <dependency>
+      <groupId>org.jsoup</groupId>
+      <artifactId>jsoup</artifactId>
+      <scope>provided</scope>
+    </dependency>
     <!-- MCP Server API -->
     <dependency>
       <groupId>io.meeds.mcp-server</groupId>

@@ -18,6 +18,12 @@
  */
 package io.meeds.poll.service;
 
+import java.io.IOException;
+import java.io.OutputStream;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Locale;
+
 import org.exoplatform.commons.exception.ObjectNotFoundException;
 import org.exoplatform.services.security.Identity;
 import org.exoplatform.social.core.activity.model.ActivityFile;
@@ -28,7 +34,6 @@ import io.meeds.poll.model.PollView;
 import io.meeds.poll.model.PollVote;
 import org.exoplatform.social.core.space.model.Space;
 
-import java.util.List;
 
 public interface PollService {
 
@@ -127,6 +132,45 @@ public interface PollService {
                                                                            int limit,
                                                                            Identity currentIdentity) throws ObjectNotFoundException,
                                                                                                      IllegalAccessException;
+
+  /**
+   * Writes the voters of a poll as a CSV file: a header, then one row per
+   * voter (first name, last name, the options chosen, joined by a comma in one
+   * cell). The votes are read page by page, so the voters of a large poll are
+   * never all in memory. A voter whose account is gone or disabled has no row.
+   * Nothing is written when the user is refused.
+   *
+   * @param pollId technical identifier of a {@link Poll}
+   * @param out where the file is written, in UTF-8
+   * @param locale language of the header, the one of the user
+   * @param currentIdentity User identity exporting the voters
+   * @throws ObjectNotFoundException when the poll doesn't exist or when the
+   *           user is not allowed to view it
+   * @throws IllegalAccessException when the poll is anonymous, whoever asks,
+   *           or when the user neither created the poll nor manages its space
+   * @throws IOException when the file cannot be written
+   */
+  void exportVoters(long pollId, OutputStream out, Locale locale, Identity currentIdentity) throws ObjectNotFoundException,
+                                                                                            IllegalAccessException,
+                                                                                            IOException;
+
+  /**
+   * Gives the name of the file of the export of the voters of a {@link Poll}:
+   * the day, the question and a label of the language of the user. It is
+   * refused to who cannot export, like the export itself.
+   *
+   * @param pollId technical identifier of a {@link Poll}
+   * @param locale language of the user
+   * @param zone time zone of the user, which gives the day
+   * @param currentIdentity User identity exporting the voters
+   * @return the name of the file, without any path
+   * @throws ObjectNotFoundException when the poll doesn't exist or when the
+   *           user is not allowed to view it
+   * @throws IllegalAccessException when the poll is anonymous, whoever asks,
+   *           or when the user neither created the poll nor manages its space
+   */
+  String getVotersFileName(long pollId, Locale locale, ZoneId zone, Identity currentIdentity) throws ObjectNotFoundException,
+                                                                                              IllegalAccessException;
 
   /**
    * Whether a user manages a poll: the user created it, or manages the space

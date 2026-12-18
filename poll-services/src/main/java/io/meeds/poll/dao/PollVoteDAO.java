@@ -90,6 +90,22 @@ public interface PollVoteDAO extends JpaRepository<PollVoteEntity, Long> {
       """)
   List<Long> findVoterIdsByOptionId(@Param("optionId") long optionId, Pageable pageable);
 
+  /**
+   * The votes of the poll after a given one, as pairs of voter id and option
+   * id, ordered by voter then option: a page of them, to read all the votes
+   * without holding them (or a transaction) for the time the file is written.
+   */
+  @Query("""
+          SELECT pv.voterId, pv.pollOption.id FROM PollVote pv
+          WHERE pv.pollOption.poll.id = :pollId
+          AND (pv.voterId > :afterVoterId OR (pv.voterId = :afterVoterId AND pv.pollOption.id > :afterOptionId))
+          ORDER BY pv.voterId, pv.pollOption.id
+      """)
+  List<Object[]> findVotesAfter(@Param("pollId") long pollId,
+                                @Param("afterVoterId") long afterVoterId,
+                                @Param("afterOptionId") long afterOptionId,
+                                Pageable pageable);
+
   @Modifying(flushAutomatically = true, clearAutomatically = true)
   @Query("""
           DELETE FROM PollVote pv
